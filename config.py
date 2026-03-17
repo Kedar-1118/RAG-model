@@ -19,6 +19,8 @@ class Settings:
         self.GITHUB_TOKEN: str = os.getenv("GITHUB_TOKEN", "")
         self.EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL", "all-MiniLM-L6-v2")
         self.CHROMA_PERSIST_DIR: str = os.getenv("CHROMA_PERSIST_DIR", "./chroma_db")
+        self.CACHE_DB_PATH: str = os.getenv("CACHE_DB_PATH", "./analysis_cache.db")
+        self.CACHE_TTL_DAYS: int = int(os.getenv("CACHE_TTL_DAYS", "7"))
         self.GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
         self.OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 

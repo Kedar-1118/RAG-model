@@ -24,6 +24,7 @@ from modules.vector_store import create_vector_store
 from modules.rag_retriever import retrieve_context
 from modules.llm_analyzer import analyze_repository
 from modules.scoring import compute_skill_match, compute_developer_score, compute_repository_score
+from modules.analysis_cache import init_cache_db, get_cached_analysis, store_analysis, get_cache_stats
 
 # Configure logging
 logging.basicConfig(
@@ -82,6 +83,7 @@ class AnalyzeResponse(BaseModel):
     analysis_explanation: str = ""
     metadata: dict = {}
     processing_time_seconds: float = 0
+    from_cache: bool = False
 
 
 # === Endpoints ===
@@ -100,6 +102,18 @@ async def health_check():
         "llm_provider": settings.LLM_PROVIDER,
         "embedding_model": settings.EMBEDDING_MODEL,
     }
+
+
+@app.get("/api/cache/stats")
+async def cache_stats():
+    """Get analysis cache statistics."""
+    return get_cache_stats()
+
+
+@app.on_event("startup")
+async def startup_event():
+    """Initialize resources on startup."""
+    init_cache_db()
 
 
 @app.post("/api/analyze", response_model=AnalyzeResponse)
@@ -127,6 +141,22 @@ async def analyze_repo(request: AnalyzeRequest):
         # Step 1: Fetch metadata
         logger.info(f"Step 1/6: Fetching metadata for {request.repo_url}")
         metadata = fetch_repo_metadata(request.repo_url)
+
+        # Cache Check
+        repo_key = f"{metadata.get('repo_owner')}/{metadata.get('repo_name')}"
+        cached_result = get_cached_analysis(
+            repo_key,
+            request.developer_skills,
+            metadata.get("pushed_at", "")
+        )
+
+        if cached_result:
+            processing_time = round(time.time() - start_time, 2)
+            return AnalyzeResponse(
+                **cached_result,
+                from_cache=True,
+                processing_time_seconds=processing_time
+            )
 
         # Step 2: Fetch files
         logger.info("Step 2/6: Cloning and extracting files")
@@ -186,24 +216,36 @@ async def analyze_repo(request: AnalyzeRequest):
 
         processing_time = round(time.time() - start_time, 2)
 
+        # Store in cache
+        response_data = {
+            "repository_summary": analysis.get("repository_summary", ""),
+            "technology_stack": analysis.get("technology_stack", []),
+            "architecture_pattern": analysis.get("architecture_pattern", ""),
+            "architecture_explanation": analysis.get("architecture_explanation", ""),
+            "code_quality_score": analysis.get("code_quality_score", 0),
+            "code_quality_explanation": analysis.get("code_quality_explanation", ""),
+            "complexity_level": analysis.get("complexity_level", ""),
+            "required_skills": analysis.get("required_skills", []),
+            "contribution_opportunities": analysis.get("contribution_opportunities", []),
+            "skill_match_score": analysis.get("skill_match_score", 0),
+            "skill_match_explanation": analysis.get("skill_match_explanation", ""),
+            "developer_technical_score": analysis.get("developer_technical_score", 0),
+            "developer_evaluation": analysis.get("developer_evaluation", {}),
+            "repository_score": analysis.get("repository_score", 0),
+            "repository_scoring_breakdown": analysis.get("repository_scoring_breakdown", {}),
+            "analysis_explanation": analysis.get("analysis_explanation", ""),
+            "metadata": metadata,
+        }
+        store_analysis(
+            repo_key,
+            request.developer_skills,
+            response_data,
+            metadata.get("pushed_at", "")
+        )
+
         return AnalyzeResponse(
-            repository_summary=analysis.get("repository_summary", ""),
-            technology_stack=analysis.get("technology_stack", []),
-            architecture_pattern=analysis.get("architecture_pattern", ""),
-            architecture_explanation=analysis.get("architecture_explanation", ""),
-            code_quality_score=analysis.get("code_quality_score", 0),
-            code_quality_explanation=analysis.get("code_quality_explanation", ""),
-            complexity_level=analysis.get("complexity_level", ""),
-            required_skills=analysis.get("required_skills", []),
-            contribution_opportunities=analysis.get("contribution_opportunities", []),
-            skill_match_score=analysis.get("skill_match_score", 0),
-            skill_match_explanation=analysis.get("skill_match_explanation", ""),
-            developer_technical_score=analysis.get("developer_technical_score", 0),
-            developer_evaluation=analysis.get("developer_evaluation", {}),
-            repository_score=analysis.get("repository_score", 0),
-            repository_scoring_breakdown=analysis.get("repository_scoring_breakdown", {}),
-            analysis_explanation=analysis.get("analysis_explanation", ""),
-            metadata=metadata,
+            **response_data,
+            from_cache=False,
             processing_time_seconds=processing_time,
         )
 
