@@ -61,4 +61,7 @@ class Settings:
             raise ValueError("OPENAI_API_KEY is required when LLM_PROVIDER is 'openai'")
 
 
+
+
+
 settings = Settings()
