@@ -6,7 +6,7 @@ for generating vector representations of code chunks.
 
 import logging
 from functools import lru_cache
-
+# from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_community.embeddings import HuggingFaceEmbeddings
 
 from config import settings
